@@ -54,7 +54,7 @@ function rtfToHtml(rtf) {
     if (c === '\r' || c === '\n') { i++; continue; }
     let j = i;
     while (j < rtf.length && !'{}\\'.includes(rtf[j])) j++;
-    push(rtf.slice(i, j).replace(/\s+/g, ' '));
+    push(rtf.slice(i, j));
     i = j;
   }
   return out.join('').replace(/(<br>\s*){3,}/g, '<br><br>')

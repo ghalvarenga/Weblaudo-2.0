@@ -1,81 +1,112 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
+
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resultados de Exames - Laboratório Hormonal</title>
-<link rel="stylesheet" href="style.css?v=2">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Resultados de Exames - Laboratório Hormonal</title>
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
+
 <body>
-<div class="barra-topo"><span>Agende seu exame · (64) 3602-7302</span><span>Rio Verde - GO</span></div>
-<header class="cabecalho">
-  <a href="#" class="marca"><img src="assets/logo-hormonal.jpg" alt="Laboratório Hormonal"><span class="marca-slogan">EXAMES PELA VIDA</span></a>
-  <span class="selo-resultados">RESULTADOS DE EXAMES</span>
-</header>
-<main class="conteudo">
-  <h1 class="titulo-pagina">Acesse seus resultados</h1>
-  <p class="subtitulo-pagina">Escolha a aba correspondente ao acesso recebido na recepção e informe os dados do comprovante.</p>
+  <div class="barra-topo"><span>Agende seu exame · (64) 3602-7302</span><span>Rio Verde - GO</span></div>
+  <header class="cabecalho">
+    <a href="#" class="marca"><img src="assets/logo-hormonal.jpg" alt="Laboratório Hormonal"><span
+        class="marca-slogan">EXAMES PELA VIDA</span></a>
+    <span class="selo-resultados">RESULTADOS DE EXAMES</span>
+  </header>
+  <main class="conteudo">
+    <h1 class="titulo-pagina">Acesse seus resultados</h1>
+    <p class="subtitulo-pagina">Escolha a aba correspondente ao acesso recebido na recepção e informe os dados do
+      comprovante.</p>
 
-  <section class="cartao-acesso" id="tela-login">
-    <nav class="abas" role="tablist">
-      <button class="aba ativa" data-tipo="paciente">Paciente</button>
-      <button class="aba" data-tipo="protocolo">Protocolo</button>
-      <button class="aba" data-tipo="solicitante">Solicitante</button>
-      <button class="aba" data-tipo="convenio">Convênio</button>
-    </nav>
-    <form id="form-login" class="form-login">
-      <label><span id="rotulo-id">Identificação do Paciente:</span>
-        <input id="campo-id" type="text" autocomplete="username" required>
-      </label>
-      <label>Senha:
-        <input id="campo-senha" type="password" autocomplete="current-password" required>
-      </label>
-      <button type="submit" class="botao" id="botao-buscar">Buscar</button>
-    </form>
-    <p class="erro" id="erro-login" hidden></p>
-  </section>
+    <section class="cartao-acesso" id="tela-login">
+      <nav class="abas" role="tablist">
+        <button class="aba ativa" data-tipo="paciente">Paciente</button>
+        <button class="aba" data-tipo="protocolo">Protocolo</button>
+        <button class="aba" data-tipo="solicitante">Solicitante</button>
+        <button class="aba" data-tipo="convenio">Convênio</button>
+      </nav>
+      <form id="form-login" class="form-login">
+        <label><span id="rotulo-id">Identificação do Paciente:</span>
+          <input id="campo-id" type="text" autocomplete="username" required>
+        </label>
+        <label>Senha:
+          <input id="campo-senha" type="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit" class="botao" id="botao-buscar">Buscar</button>
+      </form>
+      <p class="erro" id="erro-login" hidden></p>
+    </section>
 
-  <section class="cartao-acesso" id="tela-resultados" hidden>
-    <div class="cabecalho-resultados">
-      <div><b>Nome:</b> <span id="nome-usuario"></span></div>
-      <button class="botao secundario" id="botao-sair">Sair</button>
-    </div>
-    <form id="form-filtro" class="form-filtro">
-      <label class="check"><input type="checkbox" id="filtro-todos"> Mostrar todos os protocolos</label>
-      <label>Filtrar Data Inicial: <input type="date" id="filtro-inicio"></label>
-      <label>Filtrar Data Final: <input type="date" id="filtro-fim"></label>
-      <button type="submit" class="botao">Filtrar</button>
-    </form>
-    <div class="tabela-wrap">
-      <table class="grade" id="grade-protocolos">
-        <thead><tr><th>#</th><th>Protocolo</th><th class="col-paciente">Paciente</th><th class="col-data">Data Entrada</th><th></th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <p class="vazio" id="sem-protocolos" hidden>Sem Protocolos para Listar!</p>
-    </div>
-    <div id="area-exames" hidden>
-      <h2 id="titulo-exames">Exames</h2>
+    <section class="cartao-acesso" id="tela-resultados" hidden>
+      <div class="cabecalho-resultados">
+        <div><b>Nome:</b> <span id="nome-usuario"></span></div>
+        <button class="botao secundario" id="botao-sair">Sair</button>
+      </div>
+      <form id="form-filtro" class="form-filtro">
+        <label class="check"><input type="checkbox" id="filtro-todos"> Mostrar todos os protocolos</label>
+        <label>Filtrar Data Inicial: <input type="date" id="filtro-inicio"></label>
+        <label>Filtrar Data Final: <input type="date" id="filtro-fim"></label>
+        <button type="submit" class="botao">Filtrar</button>
+      </form>
       <div class="tabela-wrap">
-        <table class="grade" id="grade-exames">
-          <thead><tr><th>Exame</th><th>Status</th><th></th></tr></thead>
+        <table class="grade" id="grade-protocolos">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Protocolo</th>
+              <th class="col-paciente">Paciente</th>
+              <th class="col-data">Data Entrada</th>
+              <th></th>
+            </tr>
+          </thead>
           <tbody></tbody>
         </table>
+        <p class="vazio" id="sem-protocolos" hidden>Sem Protocolos para Listar!</p>
+      </div>
+      <div id="area-exames" hidden>
+        <h2 id="titulo-exames">Exames</h2>
+        <div class="tabela-wrap">
+          <table class="grade" id="grade-exames">
+            <thead>
+              <tr>
+                <th>Exame</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <p class="legenda"><b>Evolução / Legenda Status do Procedimento:</b>
+        <span style="color:#c00">Aguardando</span>-&gt;<span style="color:#7b2d8b">Coletado</span>-&gt;<span
+          style="color:#e07b00">Triando</span>-&gt;<span style="color:#2e7cf6">Interfaceando</span>-&gt;<span
+          style="color:#35b6c9">Interfaceado</span>-&gt;<span style="color:#7ac74f">Digitado</span>-&gt;<span
+          style="color:#1a9e1a">Liberado</span>-&gt;<span style="color:#1a9e1a">Impresso</span>
+      </p>
+    </section>
+
+    <p class="ajuda-acesso"><b>Privacidade:</b> seus dados e resultados são usados somente para disponibilizar seus
+      exames neste portal, conforme a Lei Geral de Proteção de Dados (LGPD). O acesso é pessoal e intransferível; não
+      compartilhe sua senha.</p>
+    <p class="ajuda-acesso">Paciente com identificação e senha: aba <b>Paciente</b>. Com número do protocolo e senha:
+      aba <b>Protocolo</b>. Solicitante e empresa conveniada usam suas abas próprias. Esqueceu a senha? Fale com a
+      recepção.</p>
+  </main>
+  <footer class="rodape">© <span id="ano"></span> Weblaudo - Desenvolvido por iLabor Online</footer>
+
+  <div class="modal-fundo" id="modal" hidden>
+    <div class="modal" role="alertdialog" aria-labelledby="modal-titulo">
+      <div class="modal-cabecalho"><span id="modal-titulo">Informação</span><button id="modal-fechar"
+          aria-label="Fechar">×</button></div>
+      <div class="modal-corpo">
+        <p id="modal-texto"></p><button class="botao" id="modal-ok">Ok</button>
       </div>
     </div>
-    <p class="legenda"><b>Evolução / Legenda Status do Procedimento:</b>
-      <span style="color:#c00">Aguardando</span>-&gt;<span style="color:#7b2d8b">Coletado</span>-&gt;<span style="color:#e07b00">Triando</span>-&gt;<span style="color:#2e7cf6">Interfaceando</span>-&gt;<span style="color:#35b6c9">Interfaceado</span>-&gt;<span style="color:#7ac74f">Digitado</span>-&gt;<span style="color:#1a9e1a">Liberado</span>-&gt;<span style="color:#1a9e1a">Impresso</span></p>
-  </section>
-
-  <p class="ajuda-acesso">Paciente com identificação e senha: aba <b>Paciente</b>. Com número do protocolo e senha: aba <b>Protocolo</b>. Solicitante e empresa conveniada usam suas abas próprias. Esqueceu a senha? Fale com a recepção.</p>
-</main>
-<footer class="rodape">© <span id="ano"></span> Weblaudo - Desenvolvido por iLabor Online</footer>
-
-<div class="modal-fundo" id="modal" hidden>
-  <div class="modal" role="alertdialog" aria-labelledby="modal-titulo">
-    <div class="modal-cabecalho"><span id="modal-titulo">Informação</span><button id="modal-fechar" aria-label="Fechar">×</button></div>
-    <div class="modal-corpo"><p id="modal-texto"></p><button class="botao" id="modal-ok">Ok</button></div>
   </div>
-</div>
-<script src="app.js?v=2"></script>
+  <script src="app.js?v=2"></script>
 </body>
+
 </html>

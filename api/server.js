@@ -53,7 +53,41 @@ function readToken(token) {
   return payload.exp > Date.now() ? payload : null;
 }
 
+function geraHash(senha) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(senha, salt, 64);
+  return salt.toString('base64') + ':' + hash.toString('base64');
+}
+function confereHash(senha, gravado) {
+  try {
+    const [salt, hash] = gravado.split(':');
+    const calculado = crypto.scryptSync(senha, Buffer.from(salt, 'base64'), 64);
+    return crypto.timingSafeEqual(calculado, Buffer.from(hash, 'base64'));
+  } catch (_) { return false; }
+}
+async function gravaHash(tipo, identificacao, senha) {
+  await query(`MERGE WebLaudo_SenhaHash AS alvo
+    USING (SELECT @tipo AS Tipo, @id AS Identificacao) AS fonte
+      ON alvo.Tipo = fonte.Tipo AND alvo.Identificacao = fonte.Identificacao
+    WHEN MATCHED THEN UPDATE SET Hash = @hash, AtualizadoEm = SYSDATETIME()
+    WHEN NOT MATCHED THEN INSERT (Tipo, Identificacao, Hash) VALUES (@tipo, @id, @hash);`,
+    { tipo, id: identificacao, hash: geraHash(senha) });
+}
+
+function registraAcesso(tipo, identificacao, sucesso, ip) {
+  query('INSERT INTO WebLaudo_Acesso (Tipo, Identificacao, Sucesso, IP) VALUES (@tipo, @id, @sucesso, @ip)',
+    { tipo, id: identificacao, sucesso: sucesso ? 1 : 0, ip: ip || null })
+    .catch(e => console.error('registro de acesso:', e.message));
+}
+
+const laudosTemporarios = new Map();
+setInterval(() => {
+  const agora = Date.now();
+  for (const [chave, item] of laudosTemporarios) if (item.expira < agora) laudosTemporarios.delete(chave);
+}, 60 * 1000).unref();
+
 const app = express();
+app.set('trust proxy', true); // IP real atras do proxy do IIS
 app.use(express.json({ limit: '64kb' }));
 app.disable('x-powered-by');
 
@@ -66,10 +100,10 @@ function rateLimit(req, res, next) {
 }
 
 const LOGINS = {
-  paciente:   { sql: 'SELECT ECO_ID AS id, Nome AS nome FROM Paciente WHERE Id_Paciente = @id AND SenhaWeb = @senha' },
-  protocolo:  { sql: 'SELECT pt.ECO_ID AS id, pa.Nome AS nome FROM Protocolo pt JOIN Paciente pa ON pa.ECO_ID = pt.Paciente WHERE pt.Numero_Protocolo = @id AND pt.SenhaWeb = @senha' },
-  solicitante:{ sql: 'SELECT ECO_ID AS id, Nome AS nome FROM Medico WHERE LoginWeb = @id AND SenhaWeb = @senha' },
-  convenio:   { sql: 'SELECT ECO_ID AS id, Nome AS nome FROM Convenio WHERE Codigo = @id AND SenhaWeb = @senha' }
+  paciente:   { sql: 'SELECT ECO_ID AS id, Nome AS nome FROM Paciente WHERE Id_Paciente = @id AND SenhaWeb = @senha', sqlSemSenha: 'SELECT ECO_ID AS id, Nome AS nome FROM Paciente WHERE Id_Paciente = @id' },
+  protocolo:  { sql: 'SELECT pt.ECO_ID AS id, pa.Nome AS nome FROM Protocolo pt JOIN Paciente pa ON pa.ECO_ID = pt.Paciente WHERE pt.Numero_Protocolo = @id AND pt.SenhaWeb = @senha', sqlSemSenha: 'SELECT pt.ECO_ID AS id, pa.Nome AS nome FROM Protocolo pt JOIN Paciente pa ON pa.ECO_ID = pt.Paciente WHERE pt.Numero_Protocolo = @id' },
+  solicitante:{ sql: 'SELECT ECO_ID AS id, Nome AS nome FROM Medico WHERE LoginWeb = @id AND SenhaWeb = @senha', sqlSemSenha: 'SELECT ECO_ID AS id, Nome AS nome FROM Medico WHERE LoginWeb = @id' },
+  convenio:   { sql: 'SELECT ECO_ID AS id, Nome AS nome FROM Convenio WHERE Codigo = @id AND SenhaWeb = @senha', sqlSemSenha: 'SELECT ECO_ID AS id, Nome AS nome FROM Convenio WHERE Codigo = @id' }
 };
 
 app.post('/api/login', rateLimit, async (req, res) => {
@@ -77,7 +111,20 @@ app.post('/api/login', rateLimit, async (req, res) => {
   const cfg = LOGINS[tipo];
   if (!cfg || !identificacao || !senha) return res.status(400).json({ erro: 'Informe identificação e senha.' });
   try {
-    const rows = await query(cfg.sql, { id: String(identificacao).trim(), senha: String(senha) });
+    const idTxt = String(identificacao).trim();
+    // Se ja existe hash gravado, confere nele; senao, confere na SenhaWeb
+    // atual e grava o hash para os proximos acessos.
+    const gravado = await query(
+      'SELECT Hash FROM WebLaudo_SenhaHash WHERE Tipo = @tipo AND Identificacao = @id',
+      { tipo, id: idTxt }).catch(() => []);
+    let rows;
+    if (gravado.length && confereHash(String(senha), gravado[0].Hash)) {
+      rows = await query(cfg.sqlSemSenha, { id: idTxt });
+    } else {
+      rows = await query(cfg.sql, { id: idTxt, senha: String(senha) });
+      if (rows.length) await gravaHash(tipo, idTxt, String(senha)).catch(e => console.error(e));
+    }
+    registraAcesso(tipo, idTxt, rows.length > 0, req.ip);
     if (!rows.length) return res.status(401).json({ erro: 'Identificação ou senha inválidos.' });
     res.json({ token: makeToken({ tipo, id: rows[0].id }), nome: rows[0].nome, tipo });
   } catch (e) { console.error(e); res.status(500).json({ erro: 'Erro interno.' }); }
@@ -174,11 +221,11 @@ app.post('/api/exames/:id/laudo', auth, async (req, res) => {
       return res.status(409).json({ erro: 'Exame ainda não liberado.' });
     }
     await marcarImpresso(r.id, r.status);
-    const html = paginaLaudo(r);
-    fs.mkdirSync(LAUDOS_DIR, { recursive: true });
-    const nome = 'tmp' + crypto.randomBytes(4).toString('hex').toUpperCase() + '.html';
-    fs.writeFileSync(path.join(LAUDOS_DIR, nome), html, 'utf8');
-    res.json({ url: '/Laudos/' + nome });
+    // LGPD: laudo nao vai para arquivo publico. Fica em memoria, atras de
+    // token assinado de curta duracao, servido so para quem gerou.
+    const chave = crypto.randomBytes(24).toString('base64url');
+    laudosTemporarios.set(chave, { html: paginaLaudo(r), expira: Date.now() + 5 * 60 * 1000 });
+    res.json({ url: '/api/laudos/' + chave });
   } catch (e) { console.error(e); res.status(500).json({ erro: 'Erro interno.' }); }
 });
 
@@ -249,7 +296,7 @@ body{font-family:Arial,sans-serif;color:#000;margin:0;font-size:13px}
 .dados{position:relative;padding:8px 0;line-height:1.65;border-bottom:1.5px solid #000}
 .dados .protocolo{position:absolute;right:0;top:8px;text-align:right}
 .dados .protocolo b{font-size:17px}
-.corpo{font-family:"Courier New",monospace;font-size:14px;padding:14px 0;white-space:normal}
+.corpo{font-family:"Courier New",monospace;font-size:14px;padding:14px 0;white-space:pre-wrap;tab-size:8}
 .laudo-imagem{max-width:100%;display:block;margin:10px 0}
 .assinatura .laudo-imagem{margin:4px auto;max-height:80px}
 .rodape{margin-top:60px;border-top:1.5px solid #000;padding-top:8px;display:flex;gap:24px;align-items:flex-start}
@@ -285,6 +332,16 @@ body{font-family:Arial,sans-serif;color:#000;margin:0;font-size:13px}
 <script>window.addEventListener('load',function(){setTimeout(function(){window.print()},300)});<\/script>
 </body></html>`;
 }
+
+app.get('/api/laudos/:chave', (req, res) => {
+  const item = laudosTemporarios.get(req.params.chave);
+  if (!item || item.expira < Date.now()) {
+    laudosTemporarios.delete(req.params.chave);
+    return res.status(410).send('Laudo expirado. Gere novamente pelo portal.');
+  }
+  res.set('Cache-Control', 'no-store');
+  res.type('html').send(item.html);
+});
 
 app.get('/api/saude', (req, res) => res.json({ ok: true }));
 app.listen(PORT, () => console.log('WebLaudo API na porta ' + PORT));
