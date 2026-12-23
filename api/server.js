@@ -6,6 +6,8 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { execFile } = require('child_process');
+const os = require('os');
 const express = require('express');
 const sql = require('mssql');
 const { rtfToHtml } = require('./rtf');
@@ -19,7 +21,6 @@ try {
 } catch (_) { /* usa variaveis do ambiente */ }
 
 const PORT = parseInt(process.env.PORT || '3100', 10);
-const LAUDOS_DIR = process.env.LAUDOS_DIR || path.join(__dirname, '..', 'Laudos');
 const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 const poolPromise = new sql.ConnectionPool({
@@ -72,6 +73,30 @@ async function gravaHash(tipo, identificacao, senha) {
     WHEN MATCHED THEN UPDATE SET Hash = @hash, AtualizadoEm = SYSDATETIME()
     WHEN NOT MATCHED THEN INSERT (Tipo, Identificacao, Hash) VALUES (@tipo, @id, @hash);`,
     { tipo, id: identificacao, hash: geraHash(senha) });
+}
+
+// PDF direto: usa o Edge ja instalado no Windows, sem dependencia nova.
+// Se falhar, o laudo continua acessivel como pagina imprimivel.
+function geraPdf(html) {
+  return new Promise(resolve => {
+    const base = path.join(os.tmpdir(), 'weblaudo-' + crypto.randomBytes(6).toString('hex'));
+    const htmlPath = base + '.html', pdfPath = base + '.pdf';
+    fs.writeFile(htmlPath, html, 'utf8', err => {
+      if (err) return resolve(null);
+      const edge = process.env.EDGE_PATH ||
+        'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+      execFile(edge, ['--headless=new', '--disable-gpu', '--no-first-run', '--user-data-dir=' + base + '-perfil', '--no-pdf-header-footer',
+        '--print-to-pdf=' + pdfPath, 'file:///' + htmlPath.replace(/\\/g, '/')],
+        { timeout: 30000 }, (err2, stdout, stderr) => { if (stderr) console.error('Edge:', stderr.slice(0, 500));
+          fs.unlink(htmlPath, () => {});
+          if (err2) { console.error('PDF direto falhou:', err2.message); return resolve(null); }
+          fs.readFile(pdfPath, (err3, dados) => {
+            fs.unlink(pdfPath, () => {});
+            resolve(err3 ? null : dados);
+          });
+        });
+    });
+  });
 }
 
 function registraAcesso(tipo, identificacao, sucesso, ip) {
@@ -224,7 +249,9 @@ app.post('/api/exames/:id/laudo', auth, async (req, res) => {
     // LGPD: laudo nao vai para arquivo publico. Fica em memoria, atras de
     // token assinado de curta duracao, servido so para quem gerou.
     const chave = crypto.randomBytes(24).toString('base64url');
-    laudosTemporarios.set(chave, { html: paginaLaudo(r), expira: Date.now() + 5 * 60 * 1000 });
+    const item = { html: paginaLaudo(r), expira: Date.now() + 5 * 60 * 1000 };
+    laudosTemporarios.set(chave, item);
+    if (process.env.LAUDO_PDF === '1') item.pdf = await geraPdf(item.html).catch(() => null);
     res.json({ url: '/api/laudos/' + chave });
   } catch (e) { console.error(e); res.status(500).json({ erro: 'Erro interno.' }); }
 });
@@ -340,6 +367,11 @@ app.get('/api/laudos/:chave', (req, res) => {
     return res.status(410).send('Laudo expirado. Gere novamente pelo portal.');
   }
   res.set('Cache-Control', 'no-store');
+  if (item.pdf) {
+    res.type('application/pdf');
+    res.set('Content-Disposition', 'inline; filename="laudo.pdf"');
+    return res.send(item.pdf);
+  }
   res.type('html').send(item.html);
 });
 
