@@ -1,0 +1,61 @@
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:Inter,"Segoe UI",Verdana,Tahoma,Arial,sans-serif;font-size:15px;color:#12244C;background:#EEF3FF}
+.barra-topo{background:#12244C;color:#fff;padding:8px 20px;font-size:12.5px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cabecalho{background:#fff;border-bottom:3px solid #EFBB32;padding:14px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.marca{display:flex;flex-direction:column;align-items:flex-end;text-decoration:none}
+.marca img{height:62px;width:auto;max-width:72vw;display:block}
+.marca-slogan{font:700 11px Inter,"Segoe UI",Verdana,sans-serif;letter-spacing:.28em;color:#12244C;margin-top:2px}
+.selo-resultados{margin-left:auto;background:#003D91;color:#fff;border-radius:999px;padding:10px 16px;font-size:12px;font-weight:700;letter-spacing:.06em}
+.conteudo{max-width:980px;margin:0 auto;padding:28px 18px 36px}
+.titulo-pagina{font-size:28px;margin:0 0 6px}
+.subtitulo-pagina{margin:0 0 18px;color:#4a5b7d;line-height:1.55}
+.cartao-acesso{background:#fff;border-radius:16px;box-shadow:0 10px 30px rgba(18,36,76,.12);padding:20px}
+.ajuda-acesso{color:#4a5b7d;font-size:13.5px;line-height:1.6;margin:16px 2px 0}
+.rodape{background:#12244C;color:#cdd9f2;text-align:center;padding:14px 12px;font-size:12.5px}
+.abas{display:flex;gap:4px;flex-wrap:wrap}
+.aba{border:1px solid #d7e1f5;border-bottom:none;background:#eef3ff;padding:10px 18px;font:600 14px inherit;color:#12244C;border-radius:10px 10px 0 0;cursor:pointer}
+.aba.ativa{background:#003D91;border-color:#003D91;color:#fff}
+.form-login{border:1px solid #d7e1f5;border-radius:0 12px 12px 12px;padding:20px;display:flex;gap:18px;align-items:end;flex-wrap:wrap}
+.form-login label,.form-filtro label{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:14px}
+input[type=text],input[type=password],input[type=date]{border:1.5px solid #c9d6f2;border-radius:10px;padding:11px 12px;font-size:16px;background:#fbfcff;color:#12244C;min-height:48px}
+input:focus{outline:2px solid #003D91;outline-offset:1px}
+.botao{background:#003D91;border:1px solid #003D91;border-radius:10px;color:#fff;font:700 14px inherit;padding:12px 26px;cursor:pointer;min-height:48px}
+.botao:hover{background:#12244C}
+.botao.secundario{background:#eef3ff;color:#12244C;border-color:#d7e1f5}
+.erro{color:#b00020;font-weight:600;margin:14px 2px 0}
+.cabecalho-resultados{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.form-filtro{display:flex;gap:16px;align-items:end;flex-wrap:wrap;margin-bottom:16px}
+.form-filtro .check{flex-direction:row;align-items:center}
+.tabela-wrap{overflow-x:auto}
+.grade{width:100%;border-collapse:collapse;border:1px solid #d7e1f5;border-radius:12px;overflow:hidden}
+.grade th{background:#12244C;color:#fff;text-align:left;padding:10px}
+.grade td{padding:9px 10px;border-bottom:1px solid #e3ebfb}
+.grade tr:nth-child(even) td{background:#f4f8ff}
+.vazio{text-align:center;color:#4a5b7d;padding:18px}
+.legenda{font-size:13px;line-height:1.6;overflow-wrap:break-word}
+.modal-fundo{position:fixed;inset:0;background:rgba(18,36,76,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
+.modal{background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 18px 50px rgba(18,36,76,.35);width:100%;max-width:420px}
+.modal-cabecalho{background:#12244C;color:#fff;font-weight:700;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
+.modal-cabecalho button{background:none;border:none;color:#fff;font-size:20px;cursor:pointer}
+.modal-corpo{padding:20px 22px 24px;text-align:center}
+.modal-corpo .botao{margin-top:8px;min-width:140px}
+@media(max-width:640px){
+  .barra-topo{justify-content:center;text-align:center}
+  .cabecalho{justify-content:center;text-align:center}
+  .marca{align-items:center}.marca img{height:48px}
+  .selo-resultados{margin:0 auto}
+  .conteudo{padding:20px 12px 28px}
+  .titulo-pagina{font-size:23px}
+  .cartao-acesso{padding:14px}
+  .abas{flex-wrap:nowrap}
+  .aba{flex:1;padding:10px 4px;font-size:12.5px;text-align:center}
+  .form-login{flex-direction:column;align-items:stretch}
+  .form-login input{width:100%}
+  .form-filtro{flex-direction:column;align-items:stretch}
+  .grade{font-size:12.5px}
+  .grade th,.grade td{padding:7px 6px}
+  .col-paciente,.col-data{display:none}
+}
+
+[hidden]{display:none!important}
