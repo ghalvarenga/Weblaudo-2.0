@@ -87,11 +87,12 @@ function geraPdf(html) {
         'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
       execFile(edge, ['--headless=new', '--disable-gpu', '--no-first-run', '--user-data-dir=' + base + '-perfil', '--no-pdf-header-footer',
         '--print-to-pdf=' + pdfPath, 'file:///' + htmlPath.replace(/\\/g, '/')],
-        { timeout: 30000 }, (err2, stdout, stderr) => { if (stderr) console.error('Edge:', stderr.slice(0, 500));
-          fs.unlink(htmlPath, () => {});
+        { timeout: 30000 }, (err2, stdout, stderr) => {
+          if (stderr) console.error('Edge:', stderr.slice(0, 500));
+          fs.unlink(htmlPath, () => { });
           if (err2) { console.error('PDF direto falhou:', err2.message); return resolve(null); }
           fs.readFile(pdfPath, (err3, dados) => {
-            fs.unlink(pdfPath, () => {});
+            fs.unlink(pdfPath, () => { });
             resolve(err3 ? null : dados);
           });
         });
@@ -125,10 +126,10 @@ function rateLimit(req, res, next) {
 }
 
 const LOGINS = {
-  paciente:   { sql: 'SELECT ECO_ID AS id, Nome AS nome FROM Paciente WHERE Id_Paciente = @id AND SenhaWeb = @senha', sqlSemSenha: 'SELECT ECO_ID AS id, Nome AS nome FROM Paciente WHERE Id_Paciente = @id' },
-  protocolo:  { sql: 'SELECT pt.ECO_ID AS id, pa.Nome AS nome FROM Protocolo pt JOIN Paciente pa ON pa.ECO_ID = pt.Paciente WHERE pt.Numero_Protocolo = @id AND pt.SenhaWeb = @senha', sqlSemSenha: 'SELECT pt.ECO_ID AS id, pa.Nome AS nome FROM Protocolo pt JOIN Paciente pa ON pa.ECO_ID = pt.Paciente WHERE pt.Numero_Protocolo = @id' },
-  solicitante:{ sql: 'SELECT ECO_ID AS id, Nome AS nome FROM Medico WHERE LoginWeb = @id AND SenhaWeb = @senha', sqlSemSenha: 'SELECT ECO_ID AS id, Nome AS nome FROM Medico WHERE LoginWeb = @id' },
-  convenio:   { sql: 'SELECT ECO_ID AS id, Nome AS nome FROM Convenio WHERE Codigo = @id AND SenhaWeb = @senha', sqlSemSenha: 'SELECT ECO_ID AS id, Nome AS nome FROM Convenio WHERE Codigo = @id' }
+  paciente: { sql: 'SELECT ECO_ID AS id, Nome AS nome FROM Paciente WHERE Id_Paciente = @id AND SenhaWeb = @senha', sqlSemSenha: 'SELECT ECO_ID AS id, Nome AS nome FROM Paciente WHERE Id_Paciente = @id' },
+  protocolo: { sql: 'SELECT pt.ECO_ID AS id, pa.Nome AS nome FROM Protocolo pt JOIN Paciente pa ON pa.ECO_ID = pt.Paciente WHERE pt.Numero_Protocolo = @id AND pt.SenhaWeb = @senha', sqlSemSenha: 'SELECT pt.ECO_ID AS id, pa.Nome AS nome FROM Protocolo pt JOIN Paciente pa ON pa.ECO_ID = pt.Paciente WHERE pt.Numero_Protocolo = @id' },
+  solicitante: { sql: 'SELECT ECO_ID AS id, Nome AS nome FROM Medico WHERE LoginWeb = @id AND SenhaWeb = @senha', sqlSemSenha: 'SELECT ECO_ID AS id, Nome AS nome FROM Medico WHERE LoginWeb = @id' },
+  convenio: { sql: 'SELECT ECO_ID AS id, Nome AS nome FROM Convenio WHERE Codigo = @id AND SenhaWeb = @senha', sqlSemSenha: 'SELECT ECO_ID AS id, Nome AS nome FROM Convenio WHERE Codigo = @id' }
 };
 
 app.post('/api/login', rateLimit, async (req, res) => {
@@ -269,11 +270,13 @@ async function marcarImpresso(exameId, statusAtual, sessao, ip) {
     { id: exameId });
   await query(`INSERT INTO WebLaudo_Auditoria (Protocolo_Procedimento, Acao, TipoAcesso, Identificacao, IP)
                VALUES (@id, @acao, @tipo, @identificacao, @ip)`,
-    { id: exameId,
+    {
+      id: exameId,
       acao: statusAtual === 'Impresso' ? 'Reimpressão' : 'Impressão',
       tipo: sessao ? sessao.tipo : null,
       identificacao: sessao ? String(sessao.id || '') : null,
-      ip: ip || null })
+      ip: ip || null
+    })
     .catch(e => console.error('auditoria:', e.message));
 }
 
@@ -320,9 +323,9 @@ function blocoLaudo(r, exames) {
   ${coletaTxt ? `<b>[DATA HORA COLETA: ${coletaTxt}]</b>` : ''}&nbsp;&nbsp;&nbsp;&nbsp;<b>Data Liberação: ${fmtData(r.dataLiberacao)}</b>
 </div>
 <div class="corpo">${exames.map((e, i) => rtfToHtml(e.laudo) +
-  (i < exames.length - 1
-    ? `<br><br><span class="coleta-liberacao">[DATA HORA COLETA: ${fmtDataHora(e.horaColeta)}]&nbsp;&nbsp;&nbsp;&nbsp;Data Liberação: ${fmtDataHora(e.dataLiberacao)}</span><br>`
-    : '')).join('<hr class="separador-exame">')}</div>
+    (i < exames.length - 1
+      ? `<br><br><span class="coleta-liberacao">[DATA HORA COLETA: ${fmtDataHora(e.horaColeta)}]&nbsp;&nbsp;&nbsp;&nbsp;Data Liberação: ${fmtDataHora(e.dataLiberacao)}</span><br>`
+      : '')).join('<hr class="separador-exame">')}</div>
 <footer class="rodape">
   <div class="qualidade">Emitido em: ${agora.toLocaleDateString('pt-BR')} ${agora.toLocaleTimeString('pt-BR')}<br>
   <img src="/assets/laudo-qualidade.gif" alt="Programas de controle de qualidade"></div>

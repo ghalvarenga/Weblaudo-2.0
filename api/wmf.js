@@ -75,7 +75,7 @@ function wmfToSvg(buf) {
       const n = i16(0), pts = [];
       for (let k = 0; k < n; k++) pts.push(`${i16(1 + k * 2)},${i16(2 + k * 2)}`);
       partes.push(func === 0x0324 ? `<polygon points="${pts.join(' ')}" ${forma()}/>`
-                                  : `<polyline points="${pts.join(' ')}" ${linha()}/>`);
+        : `<polyline points="${pts.join(' ')}" ${linha()}/>`);
     }
     else if (func === 0x0521) { // TextOut: count, texto, y, x
       const n = i16(0);
