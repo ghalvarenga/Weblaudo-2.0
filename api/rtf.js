@@ -28,7 +28,7 @@ function rtfToHtml(rtf) {
   const fontes = {};
   for (const m of rtf.matchAll(/\\f(\d+)[^;{}]*?([A-Za-z][A-Za-z ]*);/g)) fontes[m[1]] = m[2].trim();
   const simbolo = { m: 'µ', a: 'α', b: 'β', g: 'γ', d: 'δ', e: 'ε', l: 'λ', p: 'π', s: 'σ', t: 'τ', w: 'ω' };
-  let i = 0, out = [], stack = [], bold = false, italic = false, skip = 0, fonte = null;
+  let i = 0, out = [], stack = [], bold = false, italic = false, skip = 0, fonte = null, celulas = [], marcador = -1;
   const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   function push(text) {
     if (skip || !text) return;
@@ -51,9 +51,19 @@ function rtfToHtml(rtf) {
         else if (word === 'tab') push('\t');
         else if (word === 'b') { const v = arg !== 0; if (!skip && v !== bold) out.push(v ? '<b>' : '</b>'); bold = v; }
         else if (word === 'i') { const v = arg !== 0; if (!skip && v !== italic) out.push(v ? '<i>' : '</i>'); italic = v; }
-        else if (word === 'cell') { if (!skip) out.push('</td><td>'); }
-        else if (word === 'row') { if (!skip) out.push('</td></tr></table>'); }
-        else if (word === 'trowd') { if (!skip) out.push('<table class="laudo-tabela"><tr><td>'); }
+        else if (word === 'cell') { if (!skip) out.push('</div><div>'); }
+        else if (word === 'row') {
+          if (!skip) {
+            out.push('</div></div>');
+            const total = celulas[celulas.length - 1] || 1;
+            let ant = 0;
+            const cols = celulas.map(x => { const w = ((x - ant) / total * 100).toFixed(1); ant = x; return w + '%'; }).join(' ');
+            if (marcador >= 0) out[marcador] = '<div class="laudo-linha"><div>';
+            marcador = -1;
+          }
+        }
+        else if (word === 'trowd') { celulas = []; if (!skip) { marcador = out.length; out.push(''); } }
+        else if (word === 'cellx' && arg) celulas.push(arg);
         continue;
       }
       const hex = /^\\'([0-9a-fA-F]{2})/.exec(rtf.slice(i, i + 4));
@@ -66,7 +76,7 @@ function rtfToHtml(rtf) {
     push(rtf.slice(i, j));
     i = j;
   }
-  return out.join('').replace(/(<br>\s*){3,}/g, '<br><br>')
+  return out.join('').replace(/<div>(?:\s|&nbsp;)+/g, '<div>').replace(/<div>(?:\s|<\/?b>|<\/?i>)*<\/div><\/div>/g, '</div>').replace(/(<br>\s*){3,}/g, '<br><br>')
     .replace(/\u0001IMG(\d+)\u0002/g, (m, n) => imagens[Number(n)] || '');
 }
 module.exports = { rtfToHtml };

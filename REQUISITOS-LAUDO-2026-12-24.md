@@ -29,3 +29,21 @@ Gustavo envia os resultados gerados e Ze analisa o que esta errado contra este e
 - Duplicacoes resolvidas com OUTER APPLY TOP 1 em Procedimento_Laudo.
 - Rodapes corretos, impressao automatica ok.
 - Pendente: alinhamento das referencias (referencia a direita, resultado a esquerda).
+
+## Checkpoint 3 - 28/12/2026 16h43
+- Legenda de status removida do portal (HTML e CSS).
+- Botao WhatsApp acima do rodape azul; rodape sempre no fim da pagina.
+- Gustavo confirmou: perfeito.
+- Pendente: alinhamento das referencias; nova construcao do laudo a pensar.
+
+## Catalogo de RTFs (28/12/2026)
+- 1.385 modelos do Hormonal em catalogo-rtfs-hormonal/RTFs_Hormonal.csv
+- 862 usam tabela RTF (trowd/cellx) para alinhar referencia; 491 usam tab.
+- Em outros laboratorios, buscar os RTFs novamente com a mesma consulta.
+
+## Checkpoint 5 - 28/12/2026 17h36
+- Alinhamento das referencias resolvido pela tabela RTF (862 modelos)
+  + remocao do float antigo do script de paginacao.
+- Gustavo validou todos os exames do protocolo 000012/26.
+- Desalinhamento residual existe tambem no laudo antigo: e da
+  construcao do laudo no sistema, nao do portal.
