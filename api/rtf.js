@@ -25,20 +25,29 @@ function rtfToHtml(rtf) {
     imagens.push('<img class="laudo-imagem" src="data:' + mime + ';base64,' + buf.toString('base64') + '">');
     return '\u0001IMG' + (imagens.length - 1) + '\u0002';
   });
-  let i = 0, out = [], stack = [], bold = false, italic = false, skip = 0;
+  const fontes = {};
+  for (const m of rtf.matchAll(/\\f(\d+)[^;{}]*?([A-Za-z][A-Za-z ]*);/g)) fontes[m[1]] = m[2].trim();
+  const simbolo = { m: 'µ', a: 'α', b: 'β', g: 'γ', d: 'δ', e: 'ε', l: 'λ', p: 'π', s: 'σ', t: 'τ', w: 'ω' };
+  let i = 0, out = [], stack = [], bold = false, italic = false, skip = 0, fonte = null;
   const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  function push(text) { if (!skip && text) out.push(esc(text)); }
+  function push(text) {
+    if (skip || !text) return;
+    if (/symbol/i.test(fontes[fonte] || '')) text = [...text].map(c => simbolo[c] || c).join('');
+    out.push(esc(text));
+  }
   while (i < rtf.length) {
     const c = rtf[i];
-    if (c === '{') { stack.push({ bold, italic, skip }); i++; continue; }
-    if (c === '}') { const s = stack.pop() || {}; bold = s.bold; italic = s.italic; skip = s.skip || 0; i++; continue; }
+    if (c === '{') { stack.push({ bold, italic, skip, fonte }); i++; continue; }
+    if (c === '}') { const s = stack.pop() || {}; bold = s.bold; italic = s.italic; skip = s.skip || 0; fonte = s.fonte; i++; continue; }
     if (c === '\\') {
       const m = /^\\([a-zA-Z]+)(-?\d+)? ?/.exec(rtf.slice(i, i + 40));
       if (m) {
         const word = m[1], arg = m[2] ? parseInt(m[2], 10) : null;
         i += m[0].length;
         if (['fonttbl', 'colortbl', 'stylesheet', 'info', 'fldinst', 'wpfldparam', 'generator', 'pict', 'shppict', 'nonshppict'].includes(word)) skip = stack.length + 1;
+        else if (word === 'u' && arg !== null) { push(String.fromCharCode(arg < 0 ? arg + 65536 : arg)); if (rtf[i] && !'{} \\\\'.includes(rtf[i])) i++; }
         else if (word === 'par' || word === 'line') { if (!skip) out.push('<br>'); }
+        else if (word === 'f' && arg !== null) fonte = String(arg);
         else if (word === 'tab') push('\t');
         else if (word === 'b') { const v = arg !== 0; if (!skip && v !== bold) out.push(v ? '<b>' : '</b>'); bold = v; }
         else if (word === 'i') { const v = arg !== 0; if (!skip && v !== italic) out.push(v ? '<i>' : '</i>'); italic = v; }

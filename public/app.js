@@ -105,6 +105,12 @@ async function carregarExames(protocolo) {
     }
     tbody.appendChild(tr);
   });
+  $('baixar-todos').onclick = async () => {
+    try {
+      const r = await api('/api/protocolos/' + protocolo.id + '/laudos-todos', { method: 'POST', body: '{}' });
+      window.open(r.url, '_blank');
+    } catch (err) { aviso(err.message); }
+  };
   $('area-exames').hidden = false;
   $('area-exames').scrollIntoView({ behavior: 'smooth' });
 }

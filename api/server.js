@@ -224,7 +224,9 @@ app.post('/api/exames/:id/laudo', auth, async (req, res) => {
              pa.Sexo AS sexo, pa.CPF AS cpf, pa.RG AS rg, pt.Idade AS idade,
              pt.Data_Entrada AS dataEntrada, md.Nome AS medico,
              cv.Nome AS convenio, pp.Data_Liberacao AS dataLiberacao,
-             pp.Hora_Coleta AS horaColeta, us.Nome AS liberador,
+             pp.Hora_Coleta AS horaColeta, us.Nome AS liberador, pt.ECO_ID AS protocoloId,
+             pr.Setor AS setor, pr.Tubo AS tubo, pr.Amostra AS amostra,
+             pr.Compartilha_Folha AS compartilhaFolha, pp.Liberador AS liberadorId, pl.QuebrarFolhaLaudo AS quebrarFolha,
              (SELECT TOP 1 cfg.Layout FROM UsuarioUsuariosConfigurationConfigurations ucfg
               JOIN Configuration cfg ON cfg.ECO_ID = ucfg.Configurations AND cfg.Tipo = 'ASSINATURA'
               WHERE ucfg.Usuarios = pp.Liberador) AS assinatura,
@@ -236,6 +238,8 @@ app.post('/api/exames/:id/laudo', auth, async (req, res) => {
       LEFT JOIN Convenio_Plano cp ON cp.ECO_ID = pp.Convenio_Plano
       LEFT JOIN Convenio cv ON cv.ECO_ID = cp.Convenio
       JOIN Procedimento pr ON pr.ECO_ID = pp.Procedimento
+      OUTER APPLY (SELECT TOP 1 QuebrarFolhaLaudo FROM Procedimento_Laudo
+                   WHERE Procedimento = pr.ECO_ID) pl
       LEFT JOIN Usuario us ON us.ECO_ID = pp.Liberador
       LEFT JOIN Unidade un ON un.ECO_ID = pt.Unidade
       WHERE pp.ECO_ID = @exameId AND ${s.where}`,
@@ -245,61 +249,48 @@ app.post('/api/exames/:id/laudo', auth, async (req, res) => {
     if (!['Liberado', 'Impresso'].includes(r.status)) {
       return res.status(409).json({ erro: 'Exame ainda não liberado.' });
     }
-    await marcarImpresso(r.id, r.status);
+    const exames = [r];
+    for (const ex of exames) await marcarImpresso(ex.id, ex.status, req.session, req.ip);
     // LGPD: laudo nao vai para arquivo publico. Fica em memoria, atras de
     // token assinado de curta duracao, servido so para quem gerou.
     const chave = crypto.randomBytes(24).toString('base64url');
-    const item = { html: paginaLaudo(r), expira: Date.now() + 5 * 60 * 1000 };
+    const item = { html: paginaLaudo(r, exames), expira: Date.now() + 5 * 60 * 1000 };
     laudosTemporarios.set(chave, item);
     if (process.env.LAUDO_PDF === '1') item.pdf = await geraPdf(item.html).catch(() => null);
     res.json({ url: '/api/laudos/' + chave });
   } catch (e) { console.error(e); res.status(500).json({ erro: 'Erro interno.' }); }
 });
 
-const AUDIT_USUARIO_WEBLAUDO = 46687566;
-const AUDIT_EVENTO_STATUS = 46683076;
-
-async function marcarImpresso(exameId, statusAtual) {
-  const pool = await poolPromise;
-  const tx = new sql.Transaction(pool);
-  await tx.begin();
-  try {
-    const req = new sql.Request(tx);
-    req.input('id', exameId);
-    await req.query("UPDATE Protocolo_Procedimento SET Status = 'Impresso' WHERE ECO_ID = @id AND Status = 'Liberado'");
-    // Auditoria no mesmo padrao do portal atual: reserva 2 IDs na ECO_ID,
-    // grava Auditoria + AuditoriaAcao + iLaborAuditoria + ECOModelRoot.
-    const alloc = await req.query(
-      'UPDATE ECO_ID SET BOLD_ID = BOLD_ID + 2 OUTPUT INSERTED.BOLD_ID AS ultimo');
-    const ultimo = alloc.recordset[0].ultimo;
-    const idAuditoria = ultimo - 1, idAcao = ultimo;
-    req.input('idAuditoria', idAuditoria);
-    req.input('idAcao', idAcao);
-    req.input('usuario', AUDIT_USUARIO_WEBLAUDO);
-    req.input('evento', AUDIT_EVENTO_STATUS);
-    req.input('novoValor', statusAtual === 'Impresso' ? 'Reimpressão' : 'Impressão');
-    await req.query(`INSERT INTO Auditoria (ECO_ID, ECO_TYPE, Data, Usuario)
-                     VALUES (@idAuditoria, 52, GETDATE(), @usuario)`);
-    await req.query(`INSERT INTO AuditoriaAcao (ECO_ID, ECO_TYPE, Campo, Motivo, OldID, NewID, NewValue, OldValue, Auditoria, AuditoriaEvento, ID, Formulario, Objeto)
-                     VALUES (@idAcao, 36, 'Status', '', '', '', @novoValor, '', @idAuditoria, @evento, '', '', '')`);
-    await req.query(`INSERT INTO iLaborAuditoria (ECO_ID, ECO_TYPE, Protocolo_Procedimento)
-                     VALUES (@idAcao, 36, @id)`);
-    await req.query(`INSERT INTO ECOModelRoot (ECO_ID, ECO_TYPE) VALUES (@idAuditoria, 52);
-                     INSERT INTO ECOModelRoot (ECO_ID, ECO_TYPE) VALUES (@idAcao, 36)`);
-    await tx.commit();
-  } catch (e) { await tx.rollback(); throw e; }
+// Auditoria propria do portal: tabela isolada, sem ECO_ID, para nao
+// colidir com a alocacao de IDs do sistema atual. No sistema, so o
+// Status do procedimento e alterado.
+async function marcarImpresso(exameId, statusAtual, sessao, ip) {
+  await query("UPDATE Protocolo_Procedimento SET Status = 'Impresso' WHERE ECO_ID = @id AND Status = 'Liberado'",
+    { id: exameId });
+  await query(`INSERT INTO WebLaudo_Auditoria (Protocolo_Procedimento, Acao, TipoAcesso, Identificacao, IP)
+               VALUES (@id, @acao, @tipo, @identificacao, @ip)`,
+    { id: exameId,
+      acao: statusAtual === 'Impresso' ? 'Reimpressão' : 'Impressão',
+      tipo: sessao ? sessao.tipo : null,
+      identificacao: sessao ? String(sessao.id || '') : null,
+      ip: ip || null })
+    .catch(e => console.error('auditoria:', e.message));
 }
 
 const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const fmtData = v => v ? new Date(v).toLocaleDateString('pt-BR') : '';
+const fmtData = v => v ? new Date(v).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '';
+const fmtDataHora = v => v ? new Date(v).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) + ' ' +
+  new Date(v).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) : '';
 
-function paginaLaudo(r) {
+function blocoLaudo(r, exames) {
+  exames = exames && exames.length ? exames : [r];
+  const podeQuebrar = exames.every(e => e.quebrarFolha !== false && e.quebrarFolha !== 0);
   const agora = new Date();
   const sexo = /Feminino/.test(r.sexo || '') ? 'Feminino' : /Masculino/.test(r.sexo || '') ? 'Masculino' : (r.sexo || '');
   const tipoIdade = /Bebe/.test(r.sexo || '') ? 'Meses' : /^RN/.test(r.sexo || '') ? 'Dias' : 'Anos';
   const coleta = r.horaColeta ? new Date(r.horaColeta) : null;
-  const coletaTxt = coleta ? coleta.toLocaleDateString('pt-BR') + ' ' +
-    coleta.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const coletaTxt = coleta ? coleta.toLocaleDateString('pt-BR', { timeZone: 'UTC' }) + ' ' +
+    coleta.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) : '';
   let assinatura = '';
   if (r.assinatura) {
     const bruto = String(r.assinatura).trim();
@@ -310,8 +301,47 @@ function paginaLaudo(r) {
       if (mime) assinatura = '<img class="laudo-imagem" src="data:' + mime + ';base64,' + buf.toString('base64') + '">';
     }
   }
+  return `<section class="laudo" data-pode-quebrar="${podeQuebrar ? '1' : '0'}">
+<header class="cabecalho">
+  <img src="/assets/laudo-logo.jpg" alt="Laboratório Hormonal">
+  <div class="enderecos"><b>Matriz:</b> Nizo Jayme de Gusmão, nº 369 - Rio Verde - Goiás<br>
+  <b>Unidade 1:</b> Av. 22 Qd 43 Lt 06, Bairro Popular - Rio Verde - Goiás<br>
+  <b>Unidade 2:</b> Rua Gercino D'avila, 190 - Centro - Stº Antônio da Barra - Goiás</div>
+  <div class="fones"><b>Fone:</b> (64) 3602-7300<br><b>Fone:</b> (64) 3612-1453<br><b>Fone:</b> (64) 99998-1478</div>
+</header>
+<div class="linha-convenio"><span>Convênio.: ${esc(r.convenio || '')}</span><span>${fmtData(r.dataEntrada)}</span></div>
+<div class="dados">
+  <div class="protocolo">Protocolo:<br><b>${esc(r.protocolo)}</b><br><span class="pagina-num"></span></div>
+  Paciente:&nbsp;&nbsp;<b>${esc(r.paciente)}</b><br>
+  Idade:&nbsp;&nbsp;<b>${esc(r.idade ?? '')} ${tipoIdade}</b>&nbsp;&nbsp;&nbsp;&nbsp;${fmtData(r.nascimento)}&nbsp;&nbsp;&nbsp;&nbsp;<b>${esc(sexo)}</b><br>
+  CPF: ${esc(r.cpf || '')}&nbsp;&nbsp;&nbsp;&nbsp;RG: ${esc(r.rg || '')}<br>
+  Unidade:&nbsp;&nbsp;${esc(r.unidade || '')}<br>
+  <b>Solicitante:</b>${esc(r.medico || '')}<br>
+  ${coletaTxt ? `<b>[DATA HORA COLETA: ${coletaTxt}]</b>` : ''}&nbsp;&nbsp;&nbsp;&nbsp;<b>Data Liberação: ${fmtData(r.dataLiberacao)}</b>
+</div>
+<div class="corpo">${exames.map((e, i) => rtfToHtml(e.laudo) +
+  (i < exames.length - 1
+    ? `<br><br><span class="coleta-liberacao">[DATA HORA COLETA: ${fmtDataHora(e.horaColeta)}]&nbsp;&nbsp;&nbsp;&nbsp;Data Liberação: ${fmtDataHora(e.dataLiberacao)}</span><br>`
+    : '')).join('<hr class="separador-exame">')}</div>
+<footer class="rodape">
+  <div class="qualidade">Emitido em: ${agora.toLocaleDateString('pt-BR')} ${agora.toLocaleTimeString('pt-BR')}<br>
+  <img src="/assets/laudo-qualidade.gif" alt="Programas de controle de qualidade"></div>
+  <div class="assinatura">Liberado e assinado<br>eletronicamente em ${fmtData(r.dataLiberacao)}<br>por:<br>${assinatura}</div>
+</footer>
+<div class="aviso">Estes resultados não são conclusivos. São exames complementares e, como tal, deverão ser avaliados pelo médico assistente para correlação com a clínica e decisão diagnóstica e/ou terapêutica.</div>
+</section>`;
+}
+
+// Documento unico (um exame ou todos agrupados): uma so pagina HTML,
+// um so script de paginacao e uma so tela de impressao/PDF.
+function paginaLaudo(r, exames) {
+  return documentoLaudos([{ r, exames: exames && exames.length ? exames : [r] }]);
+}
+
+function documentoLaudos(blocos) {
+  const titulo = blocos[0] ? blocos[0].r.protocolo : '';
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
-<title>Laudo ${esc(r.protocolo)} - Laboratório Hormonal</title>
+<title>Laudo ${esc(titulo)} - Laboratório Hormonal</title>
 <style>
 @page{size:A4;margin:12mm}
 body{font-family:Arial,sans-serif;color:#000;margin:0;font-size:13px}
@@ -323,42 +353,134 @@ body{font-family:Arial,sans-serif;color:#000;margin:0;font-size:13px}
 .dados{position:relative;padding:8px 0;line-height:1.65;border-bottom:1.5px solid #000}
 .dados .protocolo{position:absolute;right:0;top:8px;text-align:right}
 .dados .protocolo b{font-size:17px}
-.corpo{font-family:"Courier New",monospace;font-size:14px;padding:14px 0;white-space:pre-wrap;tab-size:8}
+.corpo{font-family:"Courier New",monospace;font-size:12px;line-height:1.45;padding:14px 0;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:8}
 .laudo-imagem{max-width:100%;display:block;margin:10px 0}
 .assinatura .laudo-imagem{margin:4px auto;max-height:80px}
-.rodape{margin-top:60px;border-top:1.5px solid #000;padding-top:8px;display:flex;gap:24px;align-items:flex-start}
-.rodape .qualidade img{width:300px}
-.rodape .assinatura{margin-left:auto;text-align:center;font-weight:700}
-.aviso{border-top:1.5px solid #000;border-bottom:1.5px solid #000;margin-top:28px;padding:5px;text-align:center;font-weight:700;font-size:11.5px}
+.rodape{border-top:1.5px solid #000;padding-top:8px;display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:24px;align-items:start}
+.rodape .qualidade{min-width:0}.rodape .qualidade img{width:280px;max-width:100%}
+.rodape .assinatura{text-align:center;font-weight:700}
+.separador-exame{border:none;border-top:1px dashed #999;margin:18px 0}
+.folha-pagina{display:flex;flex-direction:column;height:272mm;overflow:hidden;page-break-after:always;break-after:page}
+.folha-pagina:last-child{page-break-after:auto;break-after:auto}
+.folha-pagina .corpo{flex:1 1 auto;min-height:0;overflow:hidden}
+.folha-pagina .rodape{margin-top:auto}
+.aviso{border-top:1.5px solid #000;border-bottom:1.5px solid #000;margin-top:14px;padding:5px;text-align:center;font-weight:700;font-size:11.5px}
 </style></head><body>
-<header class="cabecalho">
-  <img src="/assets/laudo-logo.jpg" alt="Laboratório Hormonal">
-  <div class="enderecos"><b>Matriz:</b> Nizo Jayme de Gusmão, nº 369 - Rio Verde - Goiás<br>
-  <b>Unidade 1:</b> Av. 22 Qd 43 Lt 06, Bairro Popular - Rio Verde - Goiás<br>
-  <b>Unidade 2:</b> Rua Gercino D'avila, 190 - Centro - Stº Antônio da Barra - Goiás</div>
-  <div class="fones"><b>Fone:</b> (64) 3602-7300<br><b>Fone:</b> (64) 3612-1453<br><b>Fone:</b> (64) 99998-1478</div>
-</header>
-<div class="linha-convenio"><span>Convênio.: ${esc(r.convenio || '')}</span><span>${fmtData(r.dataEntrada)}</span></div>
-<div class="dados">
-  <div class="protocolo">Protocolo:<br><b>${esc(r.protocolo)}</b><br>Página: 1 de 1</div>
-  Paciente:&nbsp;&nbsp;<b>${esc(r.paciente)}</b><br>
-  Idade:&nbsp;&nbsp;<b>${esc(r.idade ?? '')} ${tipoIdade}</b>&nbsp;&nbsp;&nbsp;&nbsp;${fmtData(r.nascimento)}&nbsp;&nbsp;&nbsp;&nbsp;<b>${esc(sexo)}</b><br>
-  CPF: ${esc(r.cpf || '')}&nbsp;&nbsp;&nbsp;&nbsp;RG: ${esc(r.rg || '')}<br>
-  Unidade:&nbsp;&nbsp;${esc(r.unidade || '')}<br>
-  <b>Solicitante:</b>${esc(r.medico || '')}<br>
-  ${coletaTxt ? `<b>[DATA HORA COLETA: ${coletaTxt}]</b>` : ''}&nbsp;&nbsp;&nbsp;&nbsp;<b>Data Liberação: ${fmtData(r.dataLiberacao)}</b>
-</div>
-<div class="corpo">${rtfToHtml(r.laudo)}</div>
-<footer class="rodape">
-  <div class="qualidade">Emitido em: ${agora.toLocaleDateString('pt-BR')} ${agora.toLocaleTimeString('pt-BR')}<br>
-  <img src="/assets/laudo-qualidade.gif" alt="Programas de controle de qualidade"><br>
-  <b>ACESSO DE LAUDOS PELA INTERNET:<br>www.laboratoriohormonal.com.br</b></div>
-  <div class="assinatura">Liberado e assinado<br>eletronicamente em ${fmtData(r.dataLiberacao)}<br>por:<br>${assinatura}</div>
-</footer>
-<div class="aviso">Estes resultados não são conclusivos. São exames complementares e, como tal, deverão ser avaliados pelo médico assistente para correlação com a clínica e decisão diagnóstica e/ou terapêutica.</div>
-<script>window.addEventListener('load',function(){setTimeout(function(){window.print()},300)});<\/script>
+${blocos.map(b => blocoLaudo(b.r, b.exames)).join('\n')}
+<script>window.addEventListener('load',function(){
+  // Pagina cada bloco medindo a altura real: o rodape fica fixo no fim
+  // de TODAS as folhas e o texto nunca passa por baixo dele.
+  var blocos=[].slice.call(document.querySelectorAll('.laudo'));
+  var folhas=[];
+  function novaFolha(laudo){
+    var folha=document.createElement('section'); folha.className='folha-pagina';
+    ['.cabecalho','.linha-convenio','.dados'].forEach(function(sel){
+      folha.appendChild(laudo.querySelector(sel).cloneNode(true));
+    });
+    var corpo=document.createElement('div'); corpo.className='corpo';
+    folha.appendChild(corpo);
+    folha.appendChild(laudo.querySelector('.rodape').cloneNode(true));
+    folha.appendChild(laudo.querySelector('.aviso').cloneNode(true));
+    document.body.appendChild(folha);
+    folhas.push(folha);
+    return corpo;
+  }
+  blocos.forEach(function(laudo){
+    var podeQuebrar=laudo.getAttribute('data-pode-quebrar')==='1';
+    var linhas=laudo.querySelector('.corpo').innerHTML.split(/<br\\s*\\/?>/i);
+    laudo.style.display='none';
+    var corpo=novaFolha(laudo);
+    linhas.forEach(function(linha){
+      if(/VALORES? DE REFER/.test(linha)) linha='<span style="float:right;width:55%">'+linha.replace(/^[\t ]+/,'')+'</span><span style="clear:both;display:block"></span>';
+      else if(/RESULTADO/.test(linha)){
+        var partes=linha.replace(/^[\t ]+/,'').split(/\t+/);
+        partes=partes.map(function(x){return x.trim()}).filter(Boolean);
+        if(partes.length>1) linha=partes[0]+'<span style="float:right;width:55%">'+partes.slice(1).join(' ')+'</span>';
+      }
+      var antes=corpo.innerHTML;
+      corpo.innerHTML=antes+(antes?'<br>':'')+linha;
+      var folha=corpo.parentNode;
+      if(podeQuebrar && corpo.scrollHeight>corpo.clientHeight+1 && antes){
+        corpo.innerHTML=antes;
+        corpo=novaFolha(laudo);
+        corpo.innerHTML=linha;
+      }
+    });
+    if(!podeQuebrar){
+      // Folha unica: reduz a fonte ate caber, sem quebrar a pagina.
+      var folha=corpo.parentNode, tamanho=13;
+      while(corpo.scrollHeight>corpo.clientHeight+1 && tamanho>7){
+        tamanho-=0.5; corpo.style.fontSize=tamanho+'px';
+      }
+    }
+  });
+  blocos.forEach(function(laudo){laudo.remove()});
+  folhas.forEach(function(folha,i){
+    var num=folha.querySelector('.pagina-num');
+    if(num) num.textContent='Página: '+(i+1)+' de '+folhas.length;
+  });
+  setTimeout(function(){window.print()},300)});<\/script>
 </body></html>`;
 }
+
+// Baixar todos: agrupa os que compartilham folha (mesmo Setor, Tubo,
+// Amostra, Liberador e Compartilha_Folha), depois os demais, num arquivo so.
+app.post('/api/protocolos/:id/laudos-todos', auth, async (req, res) => {
+  const s = scope(req.session);
+  try {
+    const rows = await query(`
+      SELECT pp.ECO_ID AS id, pp.Laudo AS laudo, pp.Status AS status,
+             pr.Descricao AS exame, pt.Numero_Protocolo AS protocolo,
+             pa.Nome AS paciente, pa.Data_Nascimento AS nascimento,
+             pa.Sexo AS sexo, pa.CPF AS cpf, pa.RG AS rg, pt.Idade AS idade,
+             pt.Data_Entrada AS dataEntrada, md.Nome AS medico,
+             cv.Nome AS convenio, pp.Data_Liberacao AS dataLiberacao,
+             pp.Hora_Coleta AS horaColeta, pp.Liberador AS liberadorId,
+             pr.Setor AS setor, pr.Tubo AS tubo, pr.Amostra AS amostra,
+             pr.Compartilha_Folha AS compartilhaFolha,
+             pl.QuebrarFolhaLaudo AS quebrarFolha,
+             (SELECT TOP 1 cfg.Layout FROM UsuarioUsuariosConfigurationConfigurations ucfg
+              JOIN Configuration cfg ON cfg.ECO_ID = ucfg.Configurations AND cfg.Tipo = 'ASSINATURA'
+              WHERE ucfg.Usuarios = pp.Liberador) AS assinatura,
+             un.Nome AS unidade
+      FROM Protocolo pt
+      JOIN Protocolo_Procedimento pp ON pp.Protocolo = pt.ECO_ID
+      JOIN Paciente pa ON pa.ECO_ID = pt.Paciente
+      LEFT JOIN Medico md ON md.ECO_ID = pt.Medico
+      LEFT JOIN Convenio_Plano cp ON cp.ECO_ID = pp.Convenio_Plano
+      LEFT JOIN Convenio cv ON cv.ECO_ID = cp.Convenio
+      JOIN Procedimento pr ON pr.ECO_ID = pp.Procedimento
+      OUTER APPLY (SELECT TOP 1 QuebrarFolhaLaudo FROM Procedimento_Laudo
+                   WHERE Procedimento = pr.ECO_ID) pl
+      LEFT JOIN Unidade un ON un.ECO_ID = pt.Unidade
+      WHERE pt.ECO_ID = @protocoloId AND ${s.where}
+        AND pp.Status IN ('Liberado','Impresso')
+        AND (pp.Visivel IS NULL OR pp.Visivel = 1)
+      ORDER BY pr.Descricao`,
+      { ...s.params, protocoloId: parseInt(req.params.id, 10) });
+    if (!rows.length) return res.status(404).json({ erro: 'Nenhum exame liberado.' });
+    const grupos = [], usados = new Set();
+    for (const r of rows) {
+      if (usados.has(r.id)) continue;
+      if (r.compartilhaFolha) {
+        const grupo = rows.filter(x => x.compartilhaFolha &&
+          String(x.setor ?? '') === String(r.setor ?? '') &&
+          String(x.tubo ?? '') === String(r.tubo ?? '') &&
+          String(x.amostra ?? '') === String(r.amostra ?? '') &&
+          String(x.liberadorId ?? '') === String(r.liberadorId ?? ''));
+        grupo.forEach(x => usados.add(x.id));
+        grupos.push(grupo);
+      } else { usados.add(r.id); grupos.push([r]); }
+    }
+    for (const r of rows) await marcarImpresso(r.id, r.status, req.session, req.ip);
+    const html = documentoLaudos(grupos.map(g => ({ r: g[0], exames: g })));
+    const chave = crypto.randomBytes(24).toString('base64url');
+    const item = { html, expira: Date.now() + 5 * 60 * 1000 };
+    laudosTemporarios.set(chave, item);
+    if (process.env.LAUDO_PDF === '1') item.pdf = await geraPdf(item.html).catch(() => null);
+    res.json({ url: '/api/laudos/' + chave });
+  } catch (e) { console.error(e); res.status(500).json({ erro: 'Erro interno.' }); }
+});
 
 app.get('/api/laudos/:chave', (req, res) => {
   const item = laudosTemporarios.get(req.params.chave);
