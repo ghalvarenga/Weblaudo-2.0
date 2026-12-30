@@ -1,6 +1,8 @@
 /* ============================================================
    Weblaudo 2.0 - script SQL unificado
    Todos os comandos de banco do projeto, em ordem de execucao.
+   Banco do laboratorio: ilabor (todos os clientes).
+   Antes de executar, trocar apenas as senhas marcadas com << >>.
    Novos comandos entram sempre no fim deste arquivo.
    ============================================================ */
 
@@ -15,6 +17,34 @@
    funciona inclusive salvando registros.
    ============================================================ */
 
+/* 0) Remove usuarios/logins existentes, para poder rodar
+   o script em qualquer caso (instalacao nova ou repetida).
+   Encerra as sessoes abertas desses usuarios antes.
+   ATENCAO: se o sistema estiver usando ilabor, ele sera
+   desconectado - rodar fora do horario de uso. */
+USE [master];
+GO
+DECLARE @sql NVARCHAR(MAX) = N'';
+SELECT @sql += N'KILL ' + CAST(session_id AS NVARCHAR(10)) + N';'
+FROM sys.dm_exec_sessions
+WHERE login_name IN (N'weblaudo', N'ilabor') AND is_user_process = 1;
+EXEC sp_executesql @sql;
+GO
+USE [ilabor];
+GO
+IF EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'weblaudo')
+    DROP USER [weblaudo];
+IF EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'ilabor')
+    DROP USER [ilabor];
+GO
+USE [master];
+GO
+IF EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'weblaudo')
+    DROP LOGIN [weblaudo];
+IF EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'ilabor')
+    DROP LOGIN [ilabor];
+GO
+
 USE [master];
 GO
 
@@ -22,7 +52,7 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'weblaudo')
     CREATE LOGIN [weblaudo]
         WITH PASSWORD = N'<<SENHA_WEBLAUDO>>',
-             DEFAULT_DATABASE = [iLabor_Unilab],
+             DEFAULT_DATABASE = [ilabor],
              CHECK_EXPIRATION = OFF,
              CHECK_POLICY = OFF;
 GO
@@ -30,13 +60,13 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'ilabor')
     CREATE LOGIN [ilabor]
         WITH PASSWORD = N'<<SENHA_ILABOR_DOS_CONFIGS>>',
-             DEFAULT_DATABASE = [iLabor_Unilab],
+             DEFAULT_DATABASE = [ilabor],
              CHECK_EXPIRATION = OFF,
              CHECK_POLICY = OFF;
 GO
 
 /* 2) Usuarios dentro do banco do laboratorio */
-USE [iLabor_Unilab];
+USE [ilabor];
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'weblaudo')
@@ -57,15 +87,10 @@ EXEC sp_addrolemember N'db_datareader', N'weblaudo';
 EXEC sp_addrolemember N'db_owner',      N'ilabor';
 GO
 
-/* Escritas pontuais do portal (mapeadas em 23/12/2026 ao gerar
-   o PDF do laudo: marca impresso e grava auditoria) */
+/* Unica escrita do portal no sistema: marca o exame como impresso.
+   Auditoria, hash e acessos ficam nas tabelas proprias abaixo,
+   sem gravar nas tabelas do sistema nem alocar ECO_ID. */
 GRANT UPDATE (Status) ON dbo.Protocolo_Procedimento TO [weblaudo];
-GRANT UPDATE ON dbo.ECO_ID TO [weblaudo];
-GRANT INSERT ON dbo.Auditoria TO [weblaudo];
-GRANT INSERT ON dbo.ECOModelRoot TO [weblaudo];
-GRANT INSERT ON dbo.AuditoriaAcao TO [weblaudo];
-GRANT INSERT ON dbo.iLaborAuditoria TO [weblaudo];
-GRANT INSERT, UPDATE ON dbo.AuditoriaEvento TO [weblaudo];
 GO
 
 /* 4) Conferencia: weblaudo = db_datareader, ilabor = db_owner */
@@ -114,7 +139,7 @@ GO
    Nao altera nenhuma tabela do sistema atual. Reversivel:
    DROP TABLE dbo.WebLaudo_SenhaHash; volta tudo ao estado anterior.
    Execute como sysadmin ou db_owner no banco do laboratorio. */
-USE [iLabor_Unilab];
+USE [ilabor];
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = N'WebLaudo_SenhaHash')
 CREATE TABLE dbo.WebLaudo_SenhaHash (
@@ -132,7 +157,7 @@ GO
 /* Weblaudo 2.0 - registro de acessos ao portal (LGPD).
    Tabela isolada, nao altera o sistema atual. Reversivel:
    DROP TABLE dbo.WebLaudo_Acesso; */
-USE [iLabor_Unilab];
+USE [ilabor];
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = N'WebLaudo_Acesso')
 CREATE TABLE dbo.WebLaudo_Acesso (
@@ -153,7 +178,7 @@ GO
    Tabela isolada: nao grava em Auditoria/iLaborAuditoria nem usa ECO_ID,
    evitando colisao de ID com o sistema atual. Reversivel:
    DROP TABLE dbo.WebLaudo_Auditoria; */
-USE [iLabor_Unilab];
+USE [ilabor];
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = N'WebLaudo_Auditoria')
 CREATE TABLE dbo.WebLaudo_Auditoria (

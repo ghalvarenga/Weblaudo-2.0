@@ -178,10 +178,28 @@ app.get('/api/protocolos', auth, async (req, res) => {
   let extra = '';
   if (req.query.inicio) { extra += ' AND pt.Data_Entrada >= @inicio'; params.inicio = req.query.inicio; }
   if (req.query.fim) { extra += ' AND pt.Data_Entrada < DATEADD(day, 1, @fim)'; params.fim = req.query.fim; }
-  if (req.query.todos !== '1') extra += " AND pp.Status IN ('Liberado', 'Impresso')";
+  const like = v => '%' + String(v).trim().replace(/[\\%_[]/g, '\\$&') + '%';
+  if (req.query.protocolo) { extra += " AND pt.Numero_Protocolo LIKE @protocolo ESCAPE '\\'"; params.protocolo = like(req.query.protocolo); }
+  const buscaPaciente = req.query.paciente && ['solicitante', 'convenio'].includes(req.session.tipo);
+  if (buscaPaciente) {
+    extra += " AND pa.Nome LIKE @paciente ESCAPE '\\'"; params.paciente = like(req.query.paciente);
+  }
+  // Paciente vê todos os protocolos dele, inclusive sem exame pronto.
+  // Solicitante e convênio, sem busca por paciente/protocolo, só veem
+  // protocolos com pelo menos um exame pronto; a busca por paciente ou
+  // por protocolo também traz os com todos os exames em processamento.
+  if (['solicitante', 'convenio'].includes(req.session.tipo) && !req.query.protocolo && !buscaPaciente) {
+    extra += ` AND EXISTS (SELECT 1 FROM Protocolo_Procedimento pp2
+                WHERE pp2.Protocolo = pt.ECO_ID
+                  AND pp2.Status IN ('Liberado', 'Impresso', 'Entregue'))`;
+  }
+  // Sem filtro, solicitante e convênio veem os 10 últimos; paciente vê
+  // todos. Com qualquer filtro preenchido, sem limite de quantidade.
+  const filtrado = Boolean(req.query.protocolo || buscaPaciente || req.query.inicio || req.query.fim);
+  const limite = (filtrado || req.session.tipo === 'paciente') ? '' : 'TOP (10) ';
   try {
     const rows = await query(`
-      SELECT DISTINCT pt.ECO_ID AS id, pt.Numero_Protocolo AS protocolo,
+      SELECT DISTINCT ${limite}pt.ECO_ID AS id, pt.Numero_Protocolo AS protocolo,
              pa.Nome AS paciente, pt.Data_Entrada AS dataEntrada
       FROM Protocolo pt
       JOIN Protocolo_Procedimento pp ON pp.Protocolo = pt.ECO_ID
@@ -189,7 +207,7 @@ app.get('/api/protocolos', auth, async (req, res) => {
       LEFT JOIN Convenio_Plano cp ON cp.ECO_ID = pp.Convenio_Plano
       LEFT JOIN Convenio cv ON cv.ECO_ID = cp.Convenio
       WHERE ${s.where} ${extra}
-      ORDER BY pt.Data_Entrada DESC`, params);
+      ORDER BY pt.Data_Entrada DESC, pt.ECO_ID DESC`, params);
     res.json(rows);
   } catch (e) { console.error(e); res.status(500).json({ erro: 'Erro interno.' }); }
 });
@@ -284,7 +302,7 @@ const fmtDataHora = v => v ? new Date(v).toLocaleDateString('pt-BR', { timeZone:
 
 function blocoLaudo(r, exames) {
   exames = exames && exames.length ? exames : [r];
-  const podeQuebrar = exames.every(e => e.quebrarFolha !== false && e.quebrarFolha !== 0);
+  const podeQuebrar = exames.length > 1 || exames.every(e => e.quebrarFolha !== false && e.quebrarFolha !== 0);
   const agora = new Date();
   const sexo = /Feminino/.test(r.sexo || '') ? 'Feminino' : /Masculino/.test(r.sexo || '') ? 'Masculino' : (r.sexo || '');
   const tipoIdade = /Bebe/.test(r.sexo || '') ? 'Meses' : /^RN/.test(r.sexo || '') ? 'Dias' : 'Anos';
@@ -319,7 +337,7 @@ function blocoLaudo(r, exames) {
   <b>Solicitante:</b>${esc(r.medico || '')}<br>
   ${coletaTxt ? `<b>[DATA HORA COLETA: ${coletaTxt}]</b>` : ''}&nbsp;&nbsp;&nbsp;&nbsp;<b>Data Liberação: ${fmtData(r.dataLiberacao)}</b>
 </div>
-<div class="corpo">${exames.map((e, i) => rtfToHtml(e.laudo) +
+<div class="corpo">${exames.map((e, i) => '<span class="inicio-exame"></span>' + rtfToHtml(e.laudo) +
   (i < exames.length - 1
     ? `<br><br><span class="coleta-liberacao">[DATA HORA COLETA: ${fmtDataHora(e.horaColeta)}]&nbsp;&nbsp;&nbsp;&nbsp;Data Liberação: ${fmtDataHora(e.dataLiberacao)}</span><br>`
     : '')).join('<hr class="separador-exame">')}</div>
@@ -339,7 +357,9 @@ function paginaLaudo(r, exames) {
 }
 
 function documentoLaudos(blocos) {
-  const titulo = blocos[0] ? blocos[0].r.protocolo : '';
+  const unico = blocos.length === 1 && blocos[0].exames && blocos[0].exames.length === 1;
+  const titulo = unico ? blocos[0].r.exame + ' - ' + blocos[0].r.protocolo
+    : (blocos[0] ? blocos[0].r.protocolo : '');
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 <title>Laudo ${esc(titulo)} - Laboratório Hormonal</title>
 <style>
@@ -354,11 +374,13 @@ body{font-family:Arial,sans-serif;color:#000;margin:0;font-size:13px}
 .dados .protocolo{position:absolute;right:0;top:8px;text-align:right}
 .dados .protocolo b{font-size:17px}
 .corpo{font-family:"Courier New",monospace;font-size:12px;line-height:1.45;padding:14px 0;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:6}
-.laudo-imagem{max-width:100%;display:block;margin:10px 0}
+.laudo-imagem{max-width:100%;max-height:110px;display:block;margin:6px 0}
 .corpo .laudo-linha{white-space:normal;width:100%;font-size:11.5px;display:flex;margin:0;padding:0}
 .corpo .laudo-linha>div{flex:1 1 0}
-.corpo .laudo-linha>div{min-width:0;text-align:left}
-.corpo .laudo-linha>div{white-space:pre-wrap;overflow-wrap:anywhere}
+.corpo .laudo-linha>div{min-width:52px;text-align:left}
+.corpo .laudo-linha>div{white-space:pre-wrap;overflow-wrap:normal;word-break:normal}
+.corpo b{display:contents}
+.corpo .laudo-linha>div{font-size:12.5px}
 .assinatura .laudo-imagem{margin:4px auto;max-height:80px}
 .rodape{border-top:1.5px solid #000;padding-top:8px;display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:24px;align-items:start}
 .rodape .qualidade{min-width:0}.rodape .qualidade img{width:280px;max-width:100%}
@@ -382,6 +404,7 @@ ${blocos.map(b => blocoLaudo(b.r, b.exames)).join('\n')}
       folha.appendChild(laudo.querySelector(sel).cloneNode(true));
     });
     var corpo=document.createElement('div'); corpo.className='corpo';
+    corpo.style.overflow='visible'; folha.style.overflow='visible';
     folha.appendChild(corpo);
     folha.appendChild(laudo.querySelector('.rodape').cloneNode(true));
     folha.appendChild(laudo.querySelector('.aviso').cloneNode(true));
@@ -398,7 +421,8 @@ ${blocos.map(b => blocoLaudo(b.r, b.exames)).join('\n')}
       var antes=corpo.innerHTML;
       corpo.innerHTML=antes+(antes?'<br>':'')+linha;
       var folha=corpo.parentNode;
-      if(podeQuebrar && corpo.scrollHeight>corpo.clientHeight+1 && antes){
+      var inicio=linha.indexOf('inicio-exame')>=0;
+      if(podeQuebrar && antes && (corpo.scrollHeight>corpo.clientHeight+1 || (inicio && corpo.scrollHeight>corpo.clientHeight-80))){
         corpo.innerHTML=antes;
         corpo=novaFolha(laudo);
         corpo.innerHTML=linha;
@@ -412,12 +436,13 @@ ${blocos.map(b => blocoLaudo(b.r, b.exames)).join('\n')}
       }
     }
   });
+  folhas.forEach(function(f){f.style.overflow='hidden';f.querySelector('.corpo').style.overflow='hidden'});
   blocos.forEach(function(laudo){laudo.remove()});
   folhas.forEach(function(folha,i){
     var num=folha.querySelector('.pagina-num');
     if(num) num.textContent='Página: '+(i+1)+' de '+folhas.length;
   });
-  setTimeout(function(){window.print()},300)});<\/script>
+  setTimeout(function(){window.print()},1500)});<\/script>
 </body></html>`;
 }
 
@@ -470,8 +495,16 @@ app.post('/api/protocolos/:id/laudos-todos', auth, async (req, res) => {
         grupos.push(grupo);
       } else { usados.add(r.id); grupos.push([r]); }
     }
+    // Preenche a folha com o proximo grupo quando o liberador e o mesmo:
+    // a assinatura do rodape vale para todos os exames da pagina.
+    const blocos = [];
+    for (const g of grupos) {
+      const ultimo = blocos[blocos.length - 1];
+      if (ultimo && String(ultimo[0].liberadorId ?? '') === String(g[0].liberadorId ?? '')) ultimo.push(...g);
+      else blocos.push([...g]);
+    }
     for (const r of rows) await marcarImpresso(r.id, r.status, req.session, req.ip);
-    const html = documentoLaudos(grupos.map(g => ({ r: g[0], exames: g })));
+    const html = documentoLaudos(blocos.map(g => ({ r: g[0], exames: g })));
     const chave = crypto.randomBytes(24).toString('base64url');
     const item = { html, expira: Date.now() + 5 * 60 * 1000 };
     laudosTemporarios.set(chave, item);

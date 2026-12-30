@@ -19,7 +19,7 @@ function rtfToHtml(rtf) {
       const svg = wmfToSvg(buf);
       if (!svg) return '';
       const gw = /\\picwgoal(\d+)/.exec(bloco), gh = /\\pichgoal(\d+)/.exec(bloco);
-      imagens.push(gw ? svg.replace('class="laudo-imagem"', `class="laudo-imagem" style="width:${Math.round(gw[1] / 15)}px;height:${Math.round((gh ? gh[1] : gw[1]) / 15)}px"`) : svg);
+      imagens.push(gw ? svg.replace('class="laudo-imagem"', `class="laudo-imagem" style="width:${Math.min(520, Math.round(gw[1] / 15))}px;height:${Math.min(90, Math.round((gh ? gh[1] : gw[1]) / 15))}px"`) : svg);
       return '\u0001IMG' + (imagens.length - 1) + '\u0002';
     }
     imagens.push('<img class="laudo-imagem" src="data:' + mime + ';base64,' + buf.toString('base64') + '">');
@@ -58,11 +58,17 @@ function rtfToHtml(rtf) {
             const total = celulas[celulas.length - 1] || 1;
             let ant = 0;
             const cols = celulas.map(x => { const w = ((x - ant) / total * 100).toFixed(1); ant = x; return w + '%'; }).join(' ');
-            if (marcador >= 0) out[marcador] = '<div class="laudo-linha"><div>';
+            if (marcador >= 0) out[marcador] = '<div class="laudo-linha" data-cols="' + cols + '"><div>';
             marcador = -1;
           }
         }
         else if (word === 'trowd') { celulas = []; if (!skip) { marcador = out.length; out.push(''); } }
+        else if (word === 'intbl') {
+          // Linhas de continuacao do RTF nao repetem \trowd: reutilizam as
+          // larguras (\cellx) da linha anterior. Sem abrir a linha aqui, as
+          // celulas caem fora do flex e desalinham (ex.: leucograma).
+          if (!skip && marcador < 0 && celulas.length) { marcador = out.length; out.push(''); }
+        }
         else if (word === 'cellx' && arg) celulas.push(arg);
         continue;
       }
@@ -76,7 +82,32 @@ function rtfToHtml(rtf) {
     push(rtf.slice(i, j));
     i = j;
   }
-  return out.join('').replace(/<div>(?:\s|&nbsp;)+/g, '<div>').replace(/<div>(?:\s|<\/?b>|<\/?i>)*<\/div><\/div>/g, '</div>').replace(/(<br>\s*){3,}/g, '<br><br>')
+  let html = out.join('').replace(/<div>(?:\s|&nbsp;)+/g, '<div>');
+  html = html.split('<div class="laudo-linha" data-cols="').map((parte, i) => {
+    if (!i) return parte;
+    const fimCols = parte.indexOf('">');
+    const larguras = parte.slice(0, fimCols).split(' ');
+    let resto = parte.slice(fimCols + 2);
+    let idx = 0;
+    resto = resto.replace(/<div>/g, m => {
+      if (idx >= larguras.length) return m;
+      const w = larguras[idx++];
+      return `<div style="flex:0 0 ${w};width:${w}">`;
+    });
+    return '<div class="laudo-linha">' + resto;
+  }).join('');
+  html = html.replace(/(<div style="flex:0 0 [\d.]+%;width:[\d.]+%">)<\/div>(<div style="flex:0 0 [\d.]+%;width:[\d.]+%">)Refer\u00eancia<\/div>/g,
+    (m, terceira, quarta) => terceira.replace('">', ';text-align:right">') + 'Refer\u00eancia</div>' + quarta + '</div>');
+  html = html.replace(/([^>])<div class="laudo-linha">/g, '$1<br><div class="laudo-linha">');
+  html = html.replace(/\(DE ACORDO COM IDADE E SEXO DO PACIENTE\)/g,
+    '<span style="font-size:85%">(IDADE E SEXO)</span>');
+  html = html.replace(/<b>(<div class="laudo-linha">)/g, '$1');
+  html = html.replace(/(\u0001IMG\d+\u0002)\t+/g, '$1\t\t\t\t\t');
+  html = html.replace(/\t(<b>VALORES DE REFERÊNCIA<\/b>)/g, '\t\t\t$1');
+  html = html.replace(/mm3/g, 'mm\u00b3');
+  html = html.replace(/([\d.,]+)\s*-\s*([\d.,]+)%\s{2,}([\d.,]+)\s*-\s+([\d.,]+)\/mm\u00b3/g,
+    '<span style="display:inline-block;width:42%">$1 - $2%</span><span style="display:inline-block;width:58%">$3 - $4/mm\u00b3</span>');
+  return html.replace(/<div>(?:\s|<\/?b>|<\/?i>)*<\/div><\/div>/g, '</div>').replace(/(<br>\s*){3,}/g, '<br><br>')
     .replace(/\u0001IMG(\d+)\u0002/g, (m, n) => imagens[Number(n)] || '');
 }
 module.exports = { rtfToHtml };

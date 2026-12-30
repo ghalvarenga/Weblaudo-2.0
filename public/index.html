@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Resultados de Exames - Laboratório Hormonal</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <div class="barra-topo"><span>Agende seu exame · (64) 3602-7302</span><span>Rio Verde - GO</span></div>
@@ -30,7 +30,7 @@
       <label>Senha:
         <input id="campo-senha" type="password" autocomplete="current-password" required>
       </label>
-      <button type="submit" class="botao" id="botao-buscar">Buscar</button>
+      <button type="submit" class="botao">Buscar</button>
     </form>
     <p class="erro" id="erro-login" hidden></p>
   </section>
@@ -41,10 +41,12 @@
       <button class="botao secundario" id="botao-sair">Sair</button>
     </div>
     <form id="form-filtro" class="form-filtro">
-      <label class="check"><input type="checkbox" id="filtro-todos"> Mostrar todos os protocolos</label>
+      <label>Número do Protocolo: <input type="text" id="filtro-protocolo" placeholder="Ex.: 020536/26"></label>
+      <label id="filtro-paciente-wrap" hidden>Paciente: <input type="text" id="filtro-paciente" placeholder="Nome do paciente"></label>
       <label>Filtrar Data Inicial: <input type="date" id="filtro-inicio"></label>
       <label>Filtrar Data Final: <input type="date" id="filtro-fim"></label>
       <button type="submit" class="botao">Filtrar</button>
+      <button type="button" class="botao secundario" id="limpar-filtros">Limpar filtros</button>
     </form>
     <div class="tabela-wrap">
       <table class="grade" id="grade-protocolos">
@@ -55,6 +57,7 @@
     </div>
     <div id="area-exames" hidden>
       <h2 id="titulo-exames">Exames</h2>
+      <p class="resumo-exames" id="resumo-exames"></p>
       <p><button class="botao" id="baixar-todos" type="button">Baixar todos os laudos</button></p>
       <div class="tabela-wrap">
         <table class="grade" id="grade-exames">
@@ -68,7 +71,7 @@
   <p class="ajuda-acesso"><b>Privacidade:</b> seus dados e resultados são usados somente para disponibilizar seus exames neste portal, conforme a Lei Geral de Proteção de Dados (LGPD). O acesso é pessoal e intransferível; não compartilhe sua senha.</p>
   <p class="ajuda-acesso">Paciente com identificação e senha: aba <b>Paciente</b>. Com número do protocolo e senha: aba <b>Protocolo</b>. Solicitante e empresa conveniada usam suas abas próprias. Esqueceu a senha? Fale com a recepção.</p>
 </main>
-<footer class="rodape">© <span id="ano"></span> Weblaudo - Desenvolvido por iLabor Online</footer>
+<footer class="rodape"><span class="rodape-centro">© <span id="ano"></span> Weblaudo — Um produto iLabor Online</span><span class="rodape-direita">Desenvolvido por GA Tecnologia</span></footer>
 
 <div class="modal-fundo" id="modal" hidden>
   <div class="modal" role="alertdialog" aria-labelledby="modal-titulo">
@@ -77,6 +80,6 @@
   </div>
 </div>
 <a class="whats-flutuante" href="https://api.whatsapp.com/send/?phone=556436027302&text=Ol%C3%A1%2C+preciso+de+ajuda+com+meus+resultados+de+exames." target="_blank" rel="noopener" aria-label="Falar com o laboratório no WhatsApp"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.3z"/></svg></a>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
